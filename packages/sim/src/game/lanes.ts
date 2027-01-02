@@ -1,6 +1,6 @@
 import { clamp } from '../engine/math';
 import type { CityRoadGraph } from './cityBake';
-import { trafficWays } from './oneWay';
+import { isPatrolNode, isTrafficNode, patrolWays, trafficWays } from './oneWay';
 import { type CityRoadEdge, edgeHeightAt, edgesNear } from './roadNetwork';
 import type { LaneSide } from './turnLanes';
 
@@ -14,6 +14,8 @@ const JOIN_LEVEL_M = 1.2;
 const JOIN_REACH_M = [0, 10, 20];
 /** Turning right round to join a road is worth this much extra way. */
 const JOIN_TURN_COST_M = 12;
+/** A road that leads out of town or nowhere, which its kind of driver would have to come back along, is worth this much extra way. */
+const JOIN_NO_WAY_ON_M = 15;
 /** A road is joined with at least this much of it left to drive. */
 const JOIN_LEFT_M = 6;
 
@@ -41,6 +43,7 @@ export function lanePose(nodes: CityRoadGraph['nodes'], from: number, to: number
 export function laneToJoin(graph: CityRoadGraph, x: number, y: number, z: number, headingRad: number, waysFrom = trafficWays): { from: number; to: number } | null {
   const { nodes, edges } = graph;
   if (!edges) return null;
+  const goesOn = waysFrom === patrolWays ? isPatrolNode : isTrafficNode;
   let best: { from: number; to: number } | null = null;
   let bestCost = Infinity;
   const consider = (e: CityRoadEdge) => {
@@ -55,7 +58,7 @@ export function laneToJoin(graph: CityRoadGraph, x: number, y: number, z: number
       const [px, pz] = [a.x + ux * along, a.z + uz * along];
       if (len - along < JOIN_LEFT_M || Math.abs(edgeHeightAt(nodes, e, px, pz) - y) > JOIN_LEVEL_M) continue;
       const facing = -Math.sin(headingRad) * ux - Math.cos(headingRad) * uz;
-      const cost = Math.hypot(x - px, z - pz) + ((1 - facing) / 2) * JOIN_TURN_COST_M;
+      const cost = Math.hypot(x - px, z - pz) + ((1 - facing) / 2) * JOIN_TURN_COST_M + (goesOn(a) && goesOn(b) ? 0 : JOIN_NO_WAY_ON_M);
       if (cost < bestCost) {
         bestCost = cost;
         best = { from, to };

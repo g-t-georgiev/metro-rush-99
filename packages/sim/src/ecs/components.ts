@@ -561,6 +561,9 @@ export class PoliceBrainComponent extends Component {
   public gapStep = 0;
   /** Off the road, how long it has got nowhere, s (YardExit). */
   public jamSec = 0;
+  /** On patrol: its patience at a junction that does not clear (`wearOutPatience`). */
+  public gridlockSec = 0;
+  public gridlockClearTimer = 0;
   /** Off its patrol route: it goes to the nearest junction before patrolling again. */
   public offRoute = false;
 

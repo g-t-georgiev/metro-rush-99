@@ -7,7 +7,7 @@ import { CAR_LAMPS } from '../../game/content/carLamps';
 import { CAR_CLIMB_M } from '../../game/deckWalls';
 import { givingWay, lightFor } from '../../game/drivingRules';
 import { approachOf } from '../../game/junctions';
-import { backToLane, shouldTurnAbout } from '../../game/laneKeeping';
+import { backToLane, noseToNose, shouldTurnAbout } from '../../game/laneKeeping';
 import { laneFor, laneToJoin } from '../../game/lanes';
 import { isPatrolNode, patrolWays } from '../../game/oneWay';
 import { pickSpacedPatrolNode } from '../../game/policeTactics';
@@ -16,7 +16,7 @@ import { nearestNodeAt } from '../../game/roadRoute';
 import { isSpotVisibleToPlayer } from '../../game/trafficBubble';
 import { lightSpeedLimit, waitsAtJunction } from '../../game/stopAtLight';
 import { pickNextNode } from '../../game/trafficRouting';
-import { followSpeedLimit, intersectionClearanceSpeedLimit, rightOfWaySpeedLimit, signalSpeedLimit, STOP_LINE_M, travelAxis, turnSignalForAngle } from '../../game/trafficRules';
+import { followSpeedLimit, IMPATIENT_LOOK_M, intersectionClearanceSpeedLimit, rightOfWaySpeedLimit, signalSpeedLimit, STOP_LINE_M, STUCK_MS, travelAxis, turnSignalForAngle, wearOutPatience } from '../../game/trafficRules';
 import { advanceRoute, collectCrossers, collectObstacles, crossersSpeedLimit, DEFAULT_RIDE_M, drawbridgeSpeedLimit, gentleWays, laneAfter, LOST_ASIDE_M, turnAbout, turnSpeedLimit } from '../aiSystems';
 import { turnCurveAim } from '../../game/turnCurve';
 import { minTurnRadiusFor } from '../agentSystems';
@@ -24,7 +24,8 @@ import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFol
 import { CityResource } from '../resources';
 import { vehicleHeading } from '../../sim/aiDriver';
 import { LaneChooser, sideAfter } from '../traffic/laneChooser';
-import { PatrolPass, type PatrolRoad } from './patrolPass';
+import { freeBehind } from '../traffic/wayPast';
+import { footprint, PatrolPass, type PatrolRoad } from './patrolPass';
 import { LEVEL_APART_M, PoliceState } from './policeState';
 import { YardExit } from './yardExit';
 
@@ -73,7 +74,7 @@ export class PolicePatrolSystem extends System {
         if (nodes.length > 0) {
           const seed = i * 19 + Math.floor(ctx.elapsedTime * 3);
           const cand = pickSpacedPatrolNode(nodes, player.position.x, player.position.z, ...s.tuning.patrol.backM, s.otherCopCoords, s.tuning.patrol.apartM, seed);
-          if (cand && isPatrolNode(cand) && !isSpotVisibleToPlayer(city, s.frustum, player.position.x, player.position.z, cand.x, cand.z, this.sightScratch)) {
+          if (cand && isPatrolNode(cand) && this.isEmpty(cand) && !isSpotVisibleToPlayer(city, s.frustum, player.position.x, player.position.z, cand.x, cand.z, this.sightScratch)) {
             const ways = patrolWays(cand);
             const nextId = ways[Math.abs(seed) % ways.length];
             const nextNode = nodes[nextId];
@@ -87,7 +88,10 @@ export class PolicePatrolSystem extends System {
               route.targetNodeId = nextId;
               route.goOnTo(-1);
               route.prevNodeId = -1;
-              world.requireComponent(id, KinematicBodyComponent).capturePrev();
+              kin.capturePrev();
+              // Nobody else is put on top of it in this step.
+              const self = s.obstacleOf.get(id);
+              if (self) [self.x, self.z] = [cand.x, cand.z];
             }
           }
         }
@@ -96,6 +100,12 @@ export class PolicePatrolSystem extends System {
       this.passer.keepOff(p, kin, steer);
       this.yards.drive(city, p, route, kin, steer, s.obstacleOf.get(id), s.obstacles, s.tuning.patrol.backOut, ctx.dt);
     }
+  }
+
+  /** Whether no car is where one is to be put. */
+  private isEmpty(at: Readonly<{ x: number; z: number }>): boolean {
+    const { obstacles, tuning } = this.state;
+    return !obstacles.some((o) => flatLength(o.x - at.x, o.z - at.z) < tuning.catchUp.clearM);
   }
 
   private edgesFor: readonly CityRoadEdge[] | undefined;
@@ -206,8 +216,10 @@ export class PolicePatrolSystem extends System {
     // Queue behind the cars ahead, as traffic does, the player's among them.
     if (self) speed = Math.min(speed, followSpeedLimit(self, s.obstacles, s.tuning.patrol.speedMs), round === null ? this.passer.followMs(self, s.tuning.patrol.speedMs) : Infinity);
     speed = Math.min(speed, turnSpeedLimit(nodes, route, from, tgt, distToCentre, halfRoad, body.headingRad, DEFAULT_TRAFFIC_PROFILE.turning));
-    if (self && rules.givesWay) speed = Math.min(speed, rightOfWaySpeedLimit(self, junction, givingWay(rules, approach, junction, edge), toJunctionM, s.obstacles, s.tuning.patrol.speedMs, approach?.stopM));
-    if (self && rules.keepsJunctionsClear) speed = Math.min(speed, intersectionClearanceSpeedLimit(self, junction, approach?.dirX ?? ux, approach?.dirZ ?? uz, toJunctionM, s.obstacles, s.tuning.patrol.speedMs, route.laneOffset, approach?.stopM));
+    if (self && rules.givesWay) speed = Math.min(speed, rightOfWaySpeedLimit(self, junction, givingWay(rules, approach, junction, edge), toJunctionM, s.obstacles, s.tuning.patrol.speedMs, approach?.stopM, p.gridlockClearTimer > 0 ? IMPATIENT_LOOK_M : undefined));
+    p.gridlockClearTimer = Math.max(0, p.gridlockClearTimer - ctx.dt);
+    wearOutPatience(p, bridgeLimit === null && light === 'green' && speedNow < STUCK_MS && p.heldSec === 0, ctx.dt);
+    if (self && rules.keepsJunctionsClear && p.gridlockClearTimer === 0) speed = Math.min(speed, intersectionClearanceSpeedLimit(self, junction, approach?.dirX ?? ux, approach?.dirZ ?? uz, toJunctionM, s.obstacles, s.tuning.patrol.speedMs, route.laneOffset, approach?.stopM));
     if (self && rules.brakesForPeople) speed = Math.min(speed, crossersSpeedLimit(nodes, route, from, tgt, distToCentre, self, body, steer, s.crossers, s.tuning.patrol.speedMs));
     if (round !== null) {
       this.passer.steer(body, road, round, speed, steer);
@@ -215,7 +227,15 @@ export class PolicePatrolSystem extends System {
     }
     const along = (x - from.x) * ux + (z - from.z) * uz;
     const back = rules.keepsLane ? backToLane(edge, from, tgt, body.position, DEFAULT_TRAFFIC_PROFILE.lane) : null;
-    if (back) speed = Math.min(speed, back.speedMs);
+    if (back) {
+      speed = Math.min(speed, back.speedMs);
+      // Nose to nose with one who has the right of way there: back off for room to swing round, as traffic does.
+      const { lane, swerve } = DEFAULT_TRAFFIC_PROFILE;
+      if (self && kin.reverseSec === 0 && noseToNose(self, s.obstacles, lane.noseM) && freeBehind(footprint(self), swerve.backM, s.obstacles.filter((o) => o !== self).map(footprint))) {
+        kin.reverseMs = swerve.backMs;
+        kin.reverseSec = swerve.backM / swerve.backMs;
+      }
+    }
     const carrot = back?.aimM ?? clamp(8 + speedNow * 0.4, 8, 16);
     const aheadT = clamp(along + carrot, 2, sLen);
     const curve = turnCurveAim(nodes, route, from, tgt, along, {

@@ -614,6 +614,10 @@ export function edgeSpeedLimit(
 
 /** This far past the middle of a junction, a crossing car is out of the way. */
 const PASSED_JUNCTION_M = 9;
+/** Whoever comes along this near to the junction goes first, m. */
+const GIVE_WAY_LOOK_M = 32;
+/** The same for a driver who has run out of patience (`wearOutPatience`): a smaller gap will do. */
+export const IMPATIENT_LOOK_M = STREET_RULES.jam.gapM;
 
 /**
  * Enforces intersection right-of-way (local side streets yielding to unsignalized
@@ -627,13 +631,14 @@ export function rightOfWaySpeedLimit(
   others: readonly Readonly<TrafficObstacle>[],
   cruise: number,
   stopM = STOP_LINE_M,
+  lookM = GIVE_WAY_LOOK_M,
 ): number {
   if (!edge || (!edge.yieldsToArterial && !edge.isMerge)) return cruise;
   const toYieldLine = distToCentre - stopM;
   if (toYieldLine < -1 || toYieldLine > 28) return cruise;
   const fx = -Math.sin(self.headingRad);
   const fz = -Math.cos(self.headingRad);
-  const checkRadiusSq = 32 * 32;
+  const checkRadiusSq = lookM * lookM;
   for (let i = 0; i < others.length; i++) {
     const o = others[i];
     if (o.parked) continue;
@@ -663,7 +668,23 @@ export function rightOfWaySpeedLimit(
 export const YIELD_CURB_EXTRA_M = STREET_RULES.makeWay.curbM;
 export const YIELD_MAX_SHIFT_M = STREET_RULES.makeWay.maxShiftM;
 export const GRIDLOCK_TIMEOUT_SEC = STREET_RULES.jam.afterSec;
-export const GRIDLOCK_CLEAR_SEC = STREET_RULES.jam.clearSec;
+const GRIDLOCK_CLEAR_SEC = STREET_RULES.jam.clearSec;
+/** Slower than this a driver stands at a junction, m/s. */
+export const STUCK_MS = 0.8;
+
+/** How long a driver has stood with nothing telling them to, s, and for how long they now drive on without waiting for the junction to clear. */
+export interface Patience {
+  gridlockSec: number;
+  gridlockClearTimer: number;
+}
+
+/** Counts that: after a while a driver goes on anyway, or two could wait for each other for good. */
+export function wearOutPatience(driver: Patience, stands: boolean, dt: number): void {
+  driver.gridlockSec = stands ? driver.gridlockSec + dt : 0;
+  if (driver.gridlockSec < GRIDLOCK_TIMEOUT_SEC) return;
+  driver.gridlockSec = 0;
+  driver.gridlockClearTimer = GRIDLOCK_CLEAR_SEC;
+}
 
 /** Turning by more than about 140° is turning round (the cosine of it). */
 const TURN_ROUND_DOT = -0.77;

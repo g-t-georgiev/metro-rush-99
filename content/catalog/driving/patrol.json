@@ -5,7 +5,5 @@
   "id": "patrol",
   "extends": "traffic",
   "name": "Police on patrol",
-  "description": "Cops who are after nobody.",
-  "givesWay": false,
-  "keepsJunctionsClear": false
+  "description": "Cops who are after nobody."
 }

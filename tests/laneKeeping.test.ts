@@ -43,6 +43,15 @@ describe('the rules for getting back into lane', () => {
   });
 });
 
+describe('a road that bends', () => {
+  test('is drawn in short pieces, and a car facing back turns on those too', () => {
+    const nodes = [0, 13, 26, 39].map((x, id) => ({ id, x, z: 0, neighbors: [id - 1, id + 1].filter((n) => n >= 0 && n < 4) })) as CityRoadNode[];
+    const piece = { a: 1, b: 2, halfWidth: 4, path: true };
+    expect(shouldTurnAbout({ nodes } as CityRoadGraph, piece, 1, 2, [1, 3], { x: 19, z: -2 }, WEST)).toBe(true);
+    expect(shouldTurnAbout({ nodes } as CityRoadGraph, piece, 1, 2, [1, 3], { x: 19, z: 2 }, EAST)).toBe(false);
+  });
+});
+
 describe('two cars nose to nose', () => {
   const car = (x: number, z: number, headingRad: number) => ({ x, z, headingRad, y: 0.6, halfLength: 2.2, halfWidth: 1 });
   const me = car(0, 0, 0);
