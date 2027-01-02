@@ -761,6 +761,10 @@ skill says something else, these rules win:
   place from both its sides (`search.sidesSec`, `farSide`). Round a player who stands in a gap or a yard, `GapEntry` (`ecs/police/behaviors/gapEntry.ts`, `gap`) has
   one cop drive in by the ways `game/waysIn.ts` finds and the others wait at the ends (one pushed into a mouth backs out again). Whoever is left in such a place backs out tail first:
   `YardExit` (`ecs/police/yardExit.ts`, `patrol.backOut`).
+  Who is on the road is one list for every AI driver: `CarsOnRoad` (`ecs/driving/carsOnRoad.ts`), which traffic, police, race rivals and street
+  racers each `collect` at their turn. Traffic asks it once per thought for the cars `near` and decides everything on its way from those (`LOOK` in
+  `aiSystems.ts`): a new rule that looks further has to raise it. Traffic's choices (lanes, lights, giving way, going round somebody) are rules of
+  their own and not the `WayChooser`'s.
   What a chasing cop decides about other cars and posts comes from one look a step: `PoliceState.carsAbout` (`SurroundingsReader` in
   `ecs/driving/surroundings.ts`) and `addPostsNear` there, over the posts the wall grid keeps (`postsNear`). The look only tells what is
   there, never what to do: give the chooser more to weigh, never add a check of the way after it.

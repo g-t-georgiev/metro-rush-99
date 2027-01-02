@@ -13,7 +13,6 @@ import { lineOfSightClear, planRoadRoute } from '../../game/roadRoute';
 import { roadsFor, shortcutPrice } from '../../game/shortcutRoads';
 import { turnSignalAhead } from '../../game/trafficRules';
 import { computeAdaptivePacing } from '../../sim/adaptivePacing';
-import { vehicleHeading } from '../../sim/aiDriver';
 import { evaluateRibbonOvertake } from '../../sim/overtakeAvoidance';
 import { lateralAt, lineSpeed } from '../../sim/lineFollow';
 import {
@@ -28,13 +27,14 @@ import {
   type TrackSpeedProfile,
 } from '../../sim/racingLine';
 import { DEFAULT_RIDE_M, leavesUnseen, RIVAL_REPLAN_DISTANCE, RIVAL_WAYPOINT_RADIUS, waypointRadius } from '../aiSystems';
-import { ActiveComponent, KinematicBodyComponent, PedestrianBrainComponent, PlayerVehicleComponent, RivalBrainComponent, SteeringComponent } from '../components';
+import { ActiveComponent, KinematicBodyComponent, PlayerVehicleComponent, RivalBrainComponent, SteeringComponent } from '../components';
 import { drivingRules } from '../../game/content/drivingRules';
 import { RACER_TUNING } from '../../game/content/racerTuning';
 import { CityResource, MissionResource } from '../resources';
 import { noteDetour, noteGain, RivalRecovery } from './rivalRecovery';
 import { BendSlips } from './bendSlips';
-import { type BoxedCar as RaceCar, type DrivenCar, keepStandoff, letOut } from './standoff';
+import { CarsOnRoad, PLAYER_CAR, type RoadCar } from '../driving/carsOnRoad';
+import { type DrivenCar, keepStandoff, letOut } from './standoff';
 import { oncomingLimit, type OnLine, turnQueueLimit } from './raceManners';
 import { RouteKeeper } from '../routeKeeper';
 import { LINE_STEP_M, RivalLines } from './rivalLines';
@@ -74,10 +74,10 @@ export class RivalRaceSystem extends System {
   private readonly pilot = new LinePilot();
   private readonly guard = new PlayerCarGuard();
   private readonly losScratch: StaticCollider[] = [];
-  private readonly raceObstacles: RaceCar[] = [];
+  private readonly cars = new CarsOnRoad();
+  private readonly raceObstacles: readonly RoadCar[] = this.cars.all;
   /** Those that do not stand: a car that does is `RivalWayRound`'s alone. Two minds about its side would steer straight into it. */
-  private readonly goingObstacles: RaceCar[] = [];
-  private readonly raceObstaclePool: RaceCar[] = [];
+  private readonly goingObstacles: RoadCar[] = [];
   private readonly wayRound = new RivalWayRound();
   private readonly slips = new BendSlips();
   private readonly ways = new RouteKeeper(drivingRules('rival'));
@@ -106,82 +106,16 @@ export class RivalRaceSystem extends System {
     letOut(me, racers, this.raceObstacles);
   }
 
-  private collectDynamicObstacles(world: ECSWorld, player: PlayerVehicleComponent['vehicle']): void {
-    const out = this.raceObstacles;
-    const pool = this.raceObstaclePool;
-    out.length = 0;
-
-    const pushObs = (
-      id: number,
-      x: number,
-      y: number,
-      z: number,
-      vx: number,
-      vz: number,
-      radius: number,
-      headingRad: number,
-      halfLength: number,
-      halfWidth: number,
-    ) => {
-      let o = pool[out.length];
-      if (!o) {
-        o = { id: 0, x: 0, y: 0, z: 0, vx: 0, vz: 0, radius: 1.8, headingRad: 0, halfLength: 0, halfWidth: 0 };
-        pool.push(o);
-      }
-      o.id = id;
-      o.x = x;
-      o.y = y;
-      o.z = z;
-      o.vx = vx;
-      o.vz = vz;
-      o.radius = radius;
-      o.headingRad = headingRad;
-      o.halfLength = halfLength;
-      o.halfWidth = halfWidth;
-      out.push(o);
-    };
-
-    const pRadius = Math.max(1.5, (player.config.halfLength + player.config.halfWidth) * 0.52);
-    pushObs(
-      -1,
-      player.position.x,
-      player.position.y,
-      player.position.z,
-      player.velocity.x,
-      player.velocity.z,
-      pRadius,
-      vehicleHeading(player),
-      player.config.halfLength,
-      player.config.halfWidth,
-    );
-
+  /** Looks at everybody on the road, and tells those that stand from those that go. */
+  private lookAround(world: ECSWorld, player: PlayerVehicleComponent['vehicle']): void {
+    this.cars.collect(world, player);
     this.wayRound.begin();
     this.goingObstacles.length = 0;
-    out[0].racing = true;
-    if (!this.wayRound.mind(out[0])) this.goingObstacles.push(out[0]);
-    const vehicles = world.query(KinematicBodyComponent, SteeringComponent, ActiveComponent);
-    for (let i = 0; i < vehicles.length; i++) {
-      const id = vehicles[i];
-      if (!world.requireComponent(id, ActiveComponent).active) continue;
-      if (world.hasComponent(id, PedestrianBrainComponent)) continue;
-      const { body } = world.requireComponent(id, KinematicBodyComponent);
-      pushObs(
-        id,
-        body.position.x,
-        body.position.y,
-        body.position.z,
-        body.velocity.x,
-        body.velocity.z,
-        body.radius,
-        body.headingRad,
-        body.halfLength ?? body.radius * 1.15,
-        body.halfWidth ?? body.radius * 0.56,
-      );
+    for (const car of this.cars.all) {
       // Rivals still racing slow down for a turn or wait on the grid: those are passed, not gone round.
-      const latest = out[out.length - 1];
-      const racing = world.getComponent(id, RivalBrainComponent)?.finished === false;
-      latest.racing = racing;
-      if (racing || !this.wayRound.mind(latest)) this.goingObstacles.push(latest);
+      const races = world.getComponent(car.id, RivalBrainComponent)?.finished === false;
+      car.racing = races || car.id === PLAYER_CAR;
+      if (races || !this.wayRound.mind(car)) this.goingObstacles.push(car);
     }
   }
 
@@ -241,7 +175,7 @@ export class RivalRaceSystem extends System {
 
     this.courseM = courseLength(course);
     if (useRibbon) {
-      this.collectDynamicObstacles(world, player);
+      this.lookAround(world, player);
     }
     this.guard.begin(player, dt);
     const playerStands = flatLength(player.velocity.x, player.velocity.z) < STANDING.belowMs;

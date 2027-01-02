@@ -13,7 +13,7 @@
  */
 import { createRng } from '@metro/content';
 import type { EntityId } from '@metro/shared';
-import { collectObstacles } from '@metro/sim/ecs/aiSystems';
+import { CarsOnRoad } from '@metro/sim/ecs/driving/carsOnRoad';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '@metro/sim/ecs/components';
 import { carsTouch } from '@metro/sim/ecs/traffic/wayPast';
 import { isInCarsWay } from '@metro/sim/engine/posts';
@@ -101,9 +101,7 @@ class CopDriving {
   private readonly wasMs = new Map<EntityId, number>();
   /** Who touches another car just now, so that one bump counts once. */
   private readonly touching = new Set<EntityId>();
-  private readonly obstacles: TrafficObstacle[] = [];
-  private readonly obstacleOf = new Map<number, TrafficObstacle>();
-  private readonly pool: TrafficObstacle[] = [];
+  private readonly cars = new CarsOnRoad();
 
   /** The event begins anew: whoever was after the player till then did not lose them. */
   public startAgain(): void {
@@ -111,13 +109,13 @@ class CopDriving {
   }
 
   public count({ ecs, city, vehicle }: Simulation): void {
-    collectObstacles(ecs, this.obstacles, this.obstacleOf, this.pool);
-    const cops = new Set(ecs.query(PoliceBrainComponent).map((id) => this.obstacleOf.get(id)));
+    this.cars.collect(ecs);
+    const cops = new Set(ecs.query(PoliceBrainComponent).map((id) => this.cars.byId.get(id)));
     const player: CarFootprint = { x: vehicle.position.x, y: vehicle.position.y, z: vehicle.position.z, headingRad: vehicleHeading(vehicle), halfWidth: vehicle.config.halfWidth, halfLength: vehicle.config.halfLength };
     let [chasing, seen] = [false, false];
     for (const id of ecs.query(PoliceBrainComponent, KinematicBodyComponent)) {
       const p = ecs.requireComponent(id, PoliceBrainComponent);
-      const own = this.obstacleOf.get(id);
+      const own = this.cars.byId.get(id);
       if (!p.chasing || p.wrecked || p.roadblock || !own || !ecs.requireComponent(id, ActiveComponent).active) {
         this.wasMs.delete(id);
         continue;
@@ -137,7 +135,7 @@ class CopDriving {
       if (p.outSec > 0 && !this.out.has(id)) this.handOvers++;
       if (p.outSec > 0) this.out.add(id);
       else this.out.delete(id);
-      const other = this.obstacles.find((o) => o !== own && Math.abs(o.x - me.x) < 14 && Math.abs(o.z - me.z) < 14 && carsTouch(me, box(o), TOUCH_M));
+      const other = this.cars.all.find((o) => o !== own && Math.abs(o.x - me.x) < 14 && Math.abs(o.z - me.z) < 14 && carsTouch(me, box(o), TOUCH_M));
       if (other && !this.touching.has(id)) this.hits[closingMs(own, other) < CRASH_MS ? 'touch' : cops.has(other) ? 'cop' : 'car']++;
       if (other) this.touching.add(id);
       else this.touching.delete(id);

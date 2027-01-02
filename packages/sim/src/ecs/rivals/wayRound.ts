@@ -1,7 +1,7 @@
 import { flatLength } from '../../engine/math';
 import type { CitySim } from '../../game/citySim';
 import { RACER_TUNING } from '../../game/content/racerTuning';
-import type { DynamicObstacle } from '../../sim/overtakeAvoidance';
+import type { RoadCar } from '../driving/carsOnRoad';
 import type { TrafficObstacle } from '../../game/trafficRules';
 import { CarPasser, type WayPast } from '../carPasser';
 import type { KinematicBodyComponent, RivalBrainComponent } from '../components';
@@ -15,20 +15,16 @@ const CAR_LENGTH_M = 5;
  */
 export class RivalWayRound {
   private readonly passer = new CarPasser();
-  private readonly standing: TrafficObstacle[] = [];
-  private readonly pool: TrafficObstacle[] = [];
+  private readonly standing: RoadCar[] = [];
 
   public begin(): void {
     this.standing.length = 0;
   }
 
   /** Notes a car that stands or creeps this step, and says whether it does. */
-  public mind(c: Readonly<DynamicObstacle & { halfLength: number; halfWidth: number }>): boolean {
-    const speedMs = flatLength(c.vx, c.vz);
-    if (speedMs > STANDING.belowMs) return false;
-    const o = (this.pool[this.standing.length] ??= { x: 0, z: 0, headingRad: 0 });
-    Object.assign(o, { x: c.x, y: c.y, z: c.z, headingRad: c.headingRad, speedMs, halfLength: c.halfLength, halfWidth: c.halfWidth });
-    this.standing.push(o);
+  public mind(car: RoadCar): boolean {
+    if (car.speedMs > STANDING.belowMs) return false;
+    this.standing.push(car);
     return true;
   }
 
