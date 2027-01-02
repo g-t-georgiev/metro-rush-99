@@ -485,6 +485,9 @@ export class PoliceBrainComponent extends Component {
   public wayClear = false;
   public wayHoldSec = 0;
   public wayInSteps = -1;
+  /** Where it was going when it last looked. */
+  public wayGoalX = 0;
+  public wayGoalZ = 0;
   /** Seconds until the chase route is planned again. */
   public replanSec = 0;
   /** Seconds until the line of sight to the player is checked again. */

@@ -158,7 +158,7 @@ const inputs = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 let backSec = 0;
 /** Where the player was when last looked at, how far they drove, and how often they were pinned and started again. */
 const was = { x: vehicle.position.x, z: vehicle.position.z };
-let [playerKm, pinned] = [0, 0];
+let [playerKm, pinned, playerStood] = [0, 0, 0];
 for (let i = 0; i < Number(seconds) * 60; i++) {
   const { position } = vehicle;
   const heading = vehicleHeading(vehicle);
@@ -186,6 +186,7 @@ for (let i = 0; i < Number(seconds) * 60; i++) {
   sim.step(DT);
   counted.count(sim);
   playerKm += (Math.abs(vehicle.forwardSpeedMs) * DT) / 1000;
+  if (Math.abs(vehicle.forwardSpeedMs) < STANDS_MS) playerStood++;
   if (i % (PINNED_SEC * 60) !== PINNED_SEC * 60 - 1) continue;
   if (Math.hypot(vehicle.position.x - was.x, vehicle.position.z - was.z) < PINNED_M) {
     // Held by cops, a drive only says how they push.
@@ -208,6 +209,6 @@ console.log(JSON.stringify({
   hitsPerKm: Object.fromEntries(Object.entries(hits).map(([what, n]) => [what, perKm(n)])),
   standingPct: percent(standing, copSteps), unseenPct: percent(unseen, chased), copKm: Number(km.toFixed(1)), copMs: Number(((km * 1000) / Math.max(DT, copSteps * DT)).toFixed(1)),
   chasedSec: Math.round(chased * DT), gotAwayAtSec: counted.gotAwayAtSec,
-  playerKm: Number(playerKm.toFixed(2)), pinned,
+  playerKm: Number(playerKm.toFixed(2)), playerStandingPct: percent(playerStood, Number(seconds) * 60), pinned,
   policeMs: { average: Number((costs.reduce((a, b) => a + b, 0) / costs.length).toFixed(3)), worst1Pct: Number(costs[Math.floor(costs.length * 0.99)].toFixed(3)) },
 }));

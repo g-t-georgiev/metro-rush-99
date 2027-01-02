@@ -217,8 +217,11 @@ export class PoliceChaseSystem extends System {
     if (dist > s.tuning.bust.brakeFromM) return room;
     const toX = (player.x - body.position.x) / dist;
     const toZ = (player.z - body.position.z) / dist;
+    const goesIn = world.requireComponent(me, PoliceBrainComponent).gapPart === 'enter';
     for (const id of cops) {
       if (id === me || !world.requireComponent(id, ActiveComponent).active) continue;
+      // Who waits outside a gap is not beside the player: the one who drives in goes past.
+      if (goesIn && world.requireComponent(id, PoliceBrainComponent).gapPart === 'wait') continue;
       const { position } = world.requireComponent(id, KinematicBodyComponent).body;
       const dx = position.x - body.position.x;
       const dz = position.z - body.position.z;

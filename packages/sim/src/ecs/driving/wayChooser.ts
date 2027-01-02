@@ -7,9 +7,11 @@ import type { CarAbout } from '../lookAhead';
 import { carsTouch } from '../traffic/wayPast';
 import { DriveInHead } from './driveInHead';
 
-/** Slower than this, m/s, a hit does little harm; and as slow as this it creeps up to a car that stands. */
+/** Slower than this, m/s, a hit does little harm; and as slow as this it creeps up behind a car that stands. */
 const HARMLESS_MS = 4;
 const CREEP_MS = 2;
+/** Two cars go the same way up to 45 degrees apart (cosine). */
+const SAME_WAY = 0.7;
 /** A hit this fast costs what the rules say, m/s: twice as fast four times that, but never nothing. */
 const HARD_MS = 10;
 const LEAST_HIT = 0.2;
@@ -18,6 +20,8 @@ const LATE = 0.6;
 /** Walls are held against the way in pieces this long, s, by both sides of the car, this much further out, m. */
 const PIECE_SEC = 0.36;
 const WALL_ROOM_M = 0.15;
+/** One that crosses its way gets at most this much more room, m. */
+const MOST_ACROSS_M = 1.2;
 /** Passing a person nearer than this, m, is near. */
 const PERSON_M = 0.9;
 /** Where no way is free at its own speed, this many of the best ones are tried slower. */
@@ -157,12 +161,12 @@ export class WayChooser {
       const at = sec + rules.stepSec;
       [self.x, self.z, self.headingRad] = [x0 + drive.x, z0 + drive.z, drive.headingRad];
       const late = 1 - (LATE * at) / rules.lookSec;
-      if (player && q.contact !== 'ignore' && this.touches(player, at, rules.roomM)) {
+      if (player && q.contact !== 'ignore' && this.touches(player, at, rules.roomM, rules.stepSec)) {
         if (q.contact === 'wanted') hit.cost -= rules.contactGain * late;
         else this.met(hit, player, rules.carCost * late);
         break;
       }
-      const other = cars.find((c) => this.touches(c, at, rules.roomM) && !this.leavesBehind(c, at, x0, y, z0, rules.roomM, car));
+      const other = cars.find((c) => this.touches(c, at, rules.roomM, rules.stepSec) && !this.leavesBehind(c, at, x0, y, z0, rules.roomM, car));
       if (other) {
         this.met(hit, other, rules.carCost * late);
         break;
@@ -195,15 +199,23 @@ export class WayChooser {
     return hit;
   }
 
-  /** Whether the car, where it is by then, comes too near another. */
-  private touches(c: Readonly<CarAbout>, sec: number, roomM: number): boolean {
+  /**
+   * Whether the car, where it is by then, comes too near another. One that
+   * crosses its way goes on between two looks: it gets that much more room, or
+   * it would be missed where it only meets a corner.
+   */
+  private touches(c: Readonly<CarAbout>, sec: number, leastM: number, stepSec: number): boolean {
     const { self, there } = this;
     there.x = c.x + c.vx * sec;
     there.z = c.z + c.vz * sec;
-    const reach = self.halfLength + self.halfWidth + c.halfLength + c.halfWidth + roomM;
-    if ((there.x - self.x) ** 2 + (there.z - self.z) ** 2 > reach * reach) return false;
+    const reach = self.halfLength + self.halfWidth + c.halfLength + c.halfWidth + leastM;
+    const farM2 = (there.x - self.x) ** 2 + (there.z - self.z) ** 2;
+    if (farM2 > (reach + MOST_ACROSS_M) ** 2) return false;
+    const across = Math.abs(c.vx * Math.cos(self.headingRad) - c.vz * Math.sin(self.headingRad));
+    const acrossM = Math.min(MOST_ACROSS_M, (across * stepSec) / 2);
+    if (farM2 > (reach + acrossM) ** 2) return false;
     [there.y, there.headingRad, there.halfWidth, there.halfLength] = [c.y, c.headingRad, c.halfWidth, c.halfLength];
-    return carsTouch(self, there, roomM);
+    return carsTouch(self, there, leastM + acrossM);
   }
 
   /** Whether the car was that near already and is on its way away from it. */
@@ -219,7 +231,9 @@ export class WayChooser {
     const { drive } = this;
     const [vx, vz] = [-Math.sin(drive.headingRad) * drive.speedMs, -Math.cos(drive.headingRad) * drive.speedMs];
     hit.freeM = drive.drivenM;
-    hit.thereMs = Math.max(CREEP_MS, -Math.sin(drive.headingRad) * c.vx - Math.cos(drive.headingRad) * c.vz);
+    // Behind one that stands it waits. One that faces another way may be waiting for it, and with both so polite neither would ever count as stuck.
+    const behind = Math.cos(c.headingRad - drive.headingRad) > SAME_WAY;
+    hit.thereMs = Math.max(behind ? CREEP_MS : HARMLESS_MS, -Math.sin(drive.headingRad) * c.vx - Math.cos(drive.headingRad) * c.vz);
     hit.cost += cost * hard(flatLength(vx - c.vx, vz - c.vz));
   }
 

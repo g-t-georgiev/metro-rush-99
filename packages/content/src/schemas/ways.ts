@@ -6,6 +6,8 @@ export const WayRules = z.strictObject({
   lookSec: Positive.max(4).describe('it drives each way this far ahead in its head, s,'),
   stepSec: Positive.max(0.12).describe('in steps of this, s'),
   everySteps: z.number().int().min(1).max(6).describe('looks once in so many steps of the game'),
+  calmSteps: z.number().int().min(1).max(12).describe('and once in so many while nothing is on its way'),
+  jumpM: Positive.describe('but at once when where it is going has moved further than this since, m'),
   sidesM: z.array(Positive).min(1).max(6).describe('tries these places beside its way, m, either side'),
   aimM: Positive.describe('and is over there this far on, m,'),
   aimSec: Positive.describe('or after this long, s, whichever is further'),

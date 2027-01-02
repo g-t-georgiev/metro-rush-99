@@ -478,7 +478,7 @@ export function planGuideRoute(graph: CityRoadGraph, car: GuidedCar, toX: number
  * `lowY` and `highY` are the road's height at its lower and higher end. A 2D
  * slab test on the box footprints; allocation-free.
  */
-const HEAD_ROOM_M = 2.2;
+export const HEAD_ROOM_M = 2.2;
 const losLocal = { x: 0, z: 0 };
 
 export function lineOfSightClear(

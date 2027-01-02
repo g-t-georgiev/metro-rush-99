@@ -189,6 +189,8 @@ describe('a narrow gap', () => {
     const waiting = cops.filter((c) => c.brain.gapPart === 'wait');
     expect(waiting.length).toBeGreaterThan(1);
     for (const { kin } of waiting) expect(Math.hypot(kin.body.velocity.x, kin.body.velocity.z)).toBeLessThan(1);
+    // Clear of the mouth they wait at, which is here: half a car and half a width, or nobody gets in past them.
+    for (const { kin: { body: { position: at } } } of waiting) expect(Math.hypot(at.x + 1718, at.z - 1672)).toBeGreaterThan(4);
   }, 60_000);
 
   test('cops left in there after a chase back out to the road, with the player far off', () => {

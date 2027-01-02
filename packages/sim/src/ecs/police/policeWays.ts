@@ -1,13 +1,13 @@
 import { atHeat, createRng } from '@metro/content';
 import type { ECSWorld, EntityId } from '@metro/shared';
 import { flatLength } from '../../engine/math';
-import type { RaycastVehicle, StaticCollider } from '../../engine/physics';
-import { isPost, type Post } from '../../engine/posts';
+import type { RaycastVehicle } from '../../engine/physics';
+import type { Post } from '../../engine/posts';
 import type { CitySim } from '../../game/citySim';
-import { lineOfSightClear } from '../../game/roadRoute';
 import { crossesWater, DEFAULT_RIDE_M, staysOnLevel } from '../aiSystems';
 import type { KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '../components';
 import { addPostsNear } from '../driving/surroundings';
+import { WallsAbout } from '../driving/wallsAbout';
 import { WayChooser, type WayQuestion } from '../driving/wayChooser';
 import type { CarAbout } from '../lookAhead';
 import { CarsToMind } from './carsToMind';
@@ -17,6 +17,8 @@ import type { PoliceState } from './policeState';
 const SETS_OFF_MS = 6;
 /** Room for the car itself and for going beside its way, m. */
 const BESIDE_M = 12;
+/** A car that speeds up gets this much further in the time it looks ahead, m. */
+const GAINS_M = 22;
 /** Less than this beside its way is on it, m. */
 const ON_WAY_M = 0.2;
 
@@ -26,8 +28,7 @@ export class PoliceWays {
   private readonly minds: CarsToMind;
   private readonly random = createRng(29);
   private readonly posts: Post[] = [];
-  private readonly nearby: StaticCollider[] = [];
-  private readonly walls: StaticCollider[] = [];
+  private readonly walls = new WallsAbout();
   private readonly player: CarAbout = { x: 0, y: 0, z: 0, headingRad: 0, halfWidth: 1, halfLength: 2.2, vx: 0, vz: 0 };
 
   constructor(private readonly state: PoliceState) {
@@ -57,10 +58,15 @@ export class PoliceWays {
       p.missesCars = this.random() < atHeat(rules.missShare, this.state.heatLevel);
     }
     if (p.wayInSteps < 0) p.wayInSteps = index % rules.everySteps;
+    else if (flatLength(steer.targetX - p.wayGoalX, steer.targetZ - p.wayGoalZ) > rules.jumpM) {
+      // What it found was for another way: that one may be clear no more, and its place beside it means nothing here.
+      p.wayInSteps = p.wayHoldSec = 0;
+    }
     if (p.wayInSteps-- <= 0) {
-      p.wayInSteps = rules.everySteps - 1;
+      [p.wayGoalX, p.wayGoalZ] = [steer.targetX, steer.targetZ];
       const way = this.chooser.choose(this.question(world, city, id, p, kin, car, steer), rules);
       if (Math.abs(way.sideM - p.waySideM) > ON_WAY_M) p.wayHoldSec = way.sideM === 0 ? 0 : rules.holdSec;
+      p.wayInSteps = (way.clear && way.sideM === 0 ? rules.calmSteps : rules.everySteps) - 1;
       [p.waySideM, p.wayAimM, p.wayLimitMs, p.wayClear] = [way.sideM, way.aimM, way.limitMs, way.clear];
     }
     if (p.waySideM !== 0) {
@@ -86,7 +92,8 @@ export class PoliceWays {
     const lookM = lookMs * rules.lookSec;
     const near = flatLength(player.position.x - x, player.position.z - z) < rules.nearM;
     this.findPosts(city, car, lookM, rules.postRoomM);
-    let walls: readonly StaticCollider[] | null = null;
+    const contact = steer.contact === 'ignore' && flatLength(player.velocity.x, player.velocity.z) < rules.gentleMs ? 'avoid' : steer.contact;
+    let looked = false;
     return {
       car,
       goalX: steer.targetX,
@@ -94,15 +101,15 @@ export class PoliceWays {
       speedMs: steer.targetSpeed,
       cornerAccel: steer.cornerAccel,
       cars: p.missesCars ? [] : this.minds.around(world, id, body, lookM, lookMs),
-      player: steer.contact === 'ignore' ? null : this.playerCar(player),
-      contact: steer.contact,
+      player: contact === 'ignore' ? null : this.playerCar(player),
+      contact,
       posts: this.posts,
       postShare: near ? rules.nearPostShare : 1,
       people: crossers,
       open: (ax, az, bx, bz) => {
-        walls ??= this.wallsNear(city, x, z, lookM + BESIDE_M);
-        const wheels = Math.max(0, y - DEFAULT_RIDE_M);
-        return lineOfSightClear(walls, ax, az, bx, bz, wheels, wheels);
+        if (!looked) this.walls.look(city, x, z, Math.max(0, y - DEFAULT_RIDE_M), lookM + GAINS_M);
+        looked = true;
+        return this.walls.clear(ax, az, bx, bz);
       },
       ground: (toX, toZ) => {
         if (crossesWater(city, x, z, toX, toZ, y) || !staysOnLevel(city, x, y, z, toX, y, toZ)) return null;
@@ -111,12 +118,6 @@ export class PoliceWays {
       keptM: p.waySideM,
       hold: p.wayHoldSec > 0,
     };
-  }
-
-  private wallsNear(city: CitySim, x: number, z: number, reachM: number): readonly StaticCollider[] {
-    this.walls.length = 0;
-    for (const c of city.spatialGrid.near(x, z, reachM, this.nearby)) if (!isPost(c)) this.walls.push(c);
-    return this.walls;
   }
 
   /** The posts it could reach; one it is beside already is none it can still steer clear of. */
